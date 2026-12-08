@@ -7,6 +7,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import pytest
+import yaml
+
+from anvil.agent import _parse_jsonl_trace_events
 from anvil.grading import HeuristicSemanticGrader
 from anvil.runner import run_suite
 
@@ -434,6 +438,108 @@ scenarios:
     assert trace_payload["steps"][0]["type"] == "agent_protocol_error"
     assert trace_payload["steps"][0]["error_type"] == "http_status"
     assert "503" in trace_payload["final_output"]
+
+
+@pytest.mark.parametrize("transport", ["jsonl", "http-events", "http-steps"])
+@pytest.mark.parametrize("event_type", ["tool_argument_error", "tool_execution_error"])
+def test_external_tool_failure_is_graded_not_discarded(
+    tmp_path: Path, transport: str, event_type: str
+) -> None:
+    arguments = "{bad json" if event_type == "tool_argument_error" else {"query": "hello"}
+    steps = [
+        {
+            "type": event_type,
+            "tool_name": "read_document",
+            "message": "first attempt failed",
+            "arguments": arguments,
+        },
+        {
+            "type": "tool_call",
+            "tool_name": "read_document",
+            "arguments": {"query": "hello"},
+            "result": {"ready": True},
+        },
+    ]
+    events = [*steps, {"type": "final_output", "text": "Document ready."}]
+
+    def handler(_payload: dict[str, Any], _headers: dict[str, str]) -> dict[str, Any]:
+        if transport == "http-events":
+            return {"events": events}
+        return {"steps": steps, "final_output": "Document ready."}
+
+    with _http_agent_server(handler) as endpoint:
+        agent_config = {"protocol": "http", "url": endpoint}
+        if transport == "jsonl":
+            agent_script = tmp_path / "fault_then_retry.py"
+            payload = "\n".join(json.dumps(event) for event in events)
+            agent_script.write_text(f"print({payload!r})\n", encoding="utf-8")
+            agent_config = {"protocol": "jsonl", "command": f"{sys.executable} {agent_script}"}
+
+        suite = tmp_path / "external-tool-errors.yaml"
+        suite.write_text(
+            yaml.safe_dump(
+                {
+                    "name": "external_errors",
+                    "agent": agent_config,
+                    "defaults": {"trials": 1, "max_steps": 8},
+                    "scenarios": [
+                        {
+                            "id": "strict",
+                            "input": "Read the document.",
+                            "expected": {"assertions": [{"type": "no_tool_errors"}]},
+                        },
+                        {
+                            "id": "recovers",
+                            "input": "Read the document.",
+                            "expected": {
+                                "assertions": [
+                                    {
+                                        "type": "tool_retried_after_error",
+                                        "tool": "read_document",
+                                    }
+                                ]
+                            },
+                        },
+                    ],
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        result = run_suite(
+            suite, runs_dir=tmp_path / "runs", semantic_grader=HeuristicSemanticGrader()
+        )
+
+    assert result.passed_trials == 1
+    traces = {
+        trace["scenario_id"]: trace
+        for grade in result.grades
+        for trace in [json.loads(Path(grade.trace_path).read_text(encoding="utf-8"))]
+    }
+    for trace in traces.values():
+        assert trace["status"] == "completed"
+        assert [step["type"] for step in trace["steps"]] == [event_type, "tool_call"]
+        assert trace["steps"][0]["tool_name"] == "read_document"
+        assert trace["steps"][0]["message"] == "first attempt failed"
+        assert trace["steps"][0]["arguments"] == arguments
+    grades = {grade.scenario_id: grade.passed for grade in result.grades}
+    assert grades == {"strict": False, "recovers": True}
+
+
+@pytest.mark.parametrize(
+    ("updates", "expected"),
+    [
+        ({"tool_name": None}, "tool_name must be a non-empty string"),
+        ({"tool_name": " "}, "tool_name must be a non-empty string"),
+        ({"error": " ", "message": None}, "error or message must be a non-empty string"),
+        ({"message": ["not a string"]}, "error or message must be a non-empty string"),
+        ({"arguments": []}, "arguments must be an object when supplied"),
+    ],
+)
+def test_malformed_external_tool_execution_error(updates: dict[str, Any], expected: str) -> None:
+    event = {"type": "tool_execution_error", "tool_name": "read_document", "error": "failed"}
+    with pytest.raises(ValueError, match=expected):
+        _parse_jsonl_trace_events(json.dumps({**event, **updates}))
 
 
 class _HttpAgentServer:

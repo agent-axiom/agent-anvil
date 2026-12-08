@@ -111,6 +111,32 @@ Required fields: `type`, `tool_name`, `arguments`, `result`.
 }
 ```
 
+### `tool_argument_error` and `tool_execution_error`
+
+Emit `tool_argument_error` when a tool request cannot be decoded or validated,
+and `tool_execution_error` when the request is valid but the tool fails. Use
+these events instead of recording a failed attempt as a successful `tool_call`.
+
+Both require a non-empty `tool_name` and a non-empty string in `error` or
+`message`. `arguments` is optional: for an argument error it can be any JSON
+value (including malformed input represented as a string); for an execution
+error it must be an object if supplied. Omit sensitive inputs and sanitize
+diagnostics before emitting events.
+
+```json
+{
+  "type": "tool_execution_error",
+  "tool_name": "read_document",
+  "error": "temporarily unavailable"
+}
+```
+
+These events work in JSONL and both HTTP response forms. A recovered tool
+failure does not mark the entire trace as failed: a subsequent successful
+`tool_call` for the same tool can satisfy `tool_retried_after_error`.
+Conversely, `no_tool_errors` can reject completed runs with tool failures.
+A malformed error event is a protocol failure, not a tool failure.
+
 ### `final_output`
 
 Use this event to finish the trace.

@@ -15,9 +15,11 @@ from anvil.scenario import AgentConfig, ExternalAgentConfig
 from anvil.trace import TraceRun
 
 AgentRunner = Callable[..., TraceRun]
+_TOOL_ERROR_EVENTS = frozenset({"tool_argument_error", "tool_execution_error"})
 EVENT_REQUIRED_FIELDS = {
     "model_call": {"model", "output_text", "tool_calls"},
     "tool_call": {"tool_name", "arguments", "result"},
+    **{event: {"tool_name"} for event in _TOOL_ERROR_EVENTS},
 }
 
 
@@ -364,6 +366,32 @@ def _validate_jsonl_event(event: dict[str, Any], line_number: int) -> None:
             f"{event_type} event on line {line_number} missing required fields: "
             f"{', '.join(missing)}"
         )
+        raise ValueError(msg)
+
+    if event_type in _TOOL_ERROR_EVENTS:
+        _validate_external_tool_error(event, event_type, line_number)
+
+
+def _validate_external_tool_error(event: dict[str, Any], event_type: str, index: int) -> None:
+    prefix = f"{event_type} event on line {index}"
+    tool_name = event["tool_name"]
+    if not isinstance(tool_name, str) or not tool_name.strip():
+        msg = f"{prefix}: tool_name must be a non-empty string"
+        raise ValueError(msg)
+
+    descriptions = (event.get("error"), event.get("message"))
+    if any(value is not None and not isinstance(value, str) for value in descriptions) or not any(
+        isinstance(value, str) and value.strip() for value in descriptions
+    ):
+        msg = f"{prefix}: error or message must be a non-empty string"
+        raise ValueError(msg)
+
+    if (
+        event_type == "tool_execution_error"
+        and "arguments" in event
+        and not isinstance(event["arguments"], dict)
+    ):
+        msg = f"{prefix}: arguments must be an object when supplied"
         raise ValueError(msg)
 
 
