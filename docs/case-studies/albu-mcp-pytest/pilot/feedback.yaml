@@ -1,0 +1,42 @@
+name: albu_mcp_dataset_feedback
+agent:
+  command: ../fixed/.venv/bin/python workflow.py
+  protocol: jsonl
+defaults:
+  trials: 1
+  max_steps: 8
+scenarios:
+  - id: dataset_feedback
+    input: Render a preview in the dataset profile and accept its first variant.
+    expected:
+      assertions:
+        - type: tool_sequence
+          tools: [plan_dataset_onboarding, validate_preview_request, render_preview_batch, record_preview_feedback]
+        - type: tool_result_matches
+          tool: plan_dataset_onboarding
+          path: $.data.preview_ready
+          equals: true
+        - type: tool_result_matches
+          tool: validate_preview_request
+          path: $.data.valid
+          equals: true
+        - type: tool_result_matches
+          tool: record_preview_feedback
+          path: $.data.accepted
+          equals: true
+        - type: tool_result_matches
+          tool: plan_dataset_onboarding
+          path: $.is_error
+          equals: false
+        - type: tool_result_matches
+          tool: validate_preview_request
+          path: $.is_error
+          equals: false
+        - type: tool_result_matches
+          tool: render_preview_batch
+          path: $.is_error
+          equals: false
+        - type: tool_result_matches
+          tool: record_preview_feedback
+          path: $.is_error
+          equals: false

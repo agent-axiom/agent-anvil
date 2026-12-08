@@ -1,0 +1,65 @@
+{
+  "before": [
+    {
+      "tool": "plan_dataset_onboarding",
+      "mcp_error": false,
+      "preview_ready": true
+    },
+    {
+      "tool": "validate_preview_request",
+      "mcp_error": false,
+      "valid": true
+    },
+    {
+      "tool": "render_preview_batch",
+      "mcp_error": false
+    },
+    {
+      "tool": "record_preview_feedback",
+      "mcp_error": true,
+      "error": "Unknown tool: record_preview_feedback"
+    }
+  ],
+  "fixed": [
+    {
+      "tool": "plan_dataset_onboarding",
+      "mcp_error": false,
+      "preview_ready": true
+    },
+    {
+      "tool": "validate_preview_request",
+      "mcp_error": false,
+      "valid": true
+    },
+    {
+      "tool": "render_preview_batch",
+      "mcp_error": false
+    },
+    {
+      "tool": "record_preview_feedback",
+      "mcp_error": false,
+      "accepted": true
+    }
+  ],
+  "current": [
+    {
+      "tool": "plan_dataset_onboarding",
+      "mcp_error": false,
+      "preview_ready": true
+    },
+    {
+      "tool": "validate_preview_request",
+      "mcp_error": false,
+      "valid": true
+    },
+    {
+      "tool": "render_preview_batch",
+      "mcp_error": false
+    },
+    {
+      "tool": "record_preview_feedback",
+      "mcp_error": false,
+      "accepted": true
+    }
+  ]
+}
