@@ -1,4 +1,5 @@
 """One real stdio workflow shared by the two test runners."""
+
 from __future__ import annotations
 
 import asyncio
@@ -8,9 +9,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
-from PIL import Image
+# The standalone pilot runs in albu-mcp's pinned environment, not Anvil's.
+from mcp import ClientSession, StdioServerParameters  # ty: ignore[unresolved-import]
+from mcp.client.stdio import stdio_client  # ty: ignore[unresolved-import]
+from PIL import Image  # ty: ignore[unresolved-import]
 
 
 async def dataset_feedback(root: Path) -> list[dict]:
@@ -19,8 +21,14 @@ async def dataset_feedback(root: Path) -> list[dict]:
     params = StdioServerParameters(
         command=os.environ.get("ALBU_PYTHON", sys.executable),
         args=[
-            "-m", "albumentationsx_mcp", "--capability-profile", "dataset",
-            "--allowed-root", str(root), "--artifact-root", str(root / "artifacts"),
+            "-m",
+            "albumentationsx_mcp",
+            "--capability-profile",
+            "dataset",
+            "--allowed-root",
+            str(root),
+            "--artifact-root",
+            str(root / "artifacts"),
         ],
         env={"PYTHONPATH": str(Path(os.environ["ALBU_SRC"]).resolve())},
         cwd=str(root),
@@ -34,12 +42,17 @@ async def dataset_feedback(root: Path) -> list[dict]:
             data = response.structuredContent or {}
             error = (
                 "; ".join(getattr(item, "text", "") for item in response.content)
-                if response.isError else None
+                if response.isError
+                else None
             )
-            trace.append({
-                "type": "tool_call", "tool_name": tool, "arguments": arguments,
-                "result": {"is_error": response.isError, "data": data, "error": error},
-            })
+            trace.append(
+                {
+                    "type": "tool_call",
+                    "tool_name": tool,
+                    "arguments": arguments,
+                    "result": {"is_error": response.isError, "data": data, "error": error},
+                }
+            )
             return data
 
         plan = await call("plan_dataset_onboarding", dataset_path=str(image), max_images=1)
@@ -53,8 +66,12 @@ async def dataset_feedback(root: Path) -> list[dict]:
         if not preview.get("run_id"):
             return trace
         await call(
-            "record_preview_feedback", run_id=preview["run_id"], image_index=0,
-            variant_index=0, feedback_tags=["accepted"], accepted=True,
+            "record_preview_feedback",
+            run_id=preview["run_id"],
+            image_index=0,
+            variant_index=0,
+            feedback_tags=["accepted"],
+            accepted=True,
         )
     return trace
 
@@ -63,5 +80,7 @@ if __name__ == "__main__":
     json.load(sys.stdin)
     with tempfile.TemporaryDirectory(prefix="albu-pilot-") as directory:
         for record in asyncio.run(dataset_feedback(Path(directory))):
-            print(json.dumps(record))
-    print(json.dumps({"type": "final_output", "text": "Dataset feedback workflow finished."}))
+            sys.stdout.write(json.dumps(record) + "\n")
+    sys.stdout.write(
+        json.dumps({"type": "final_output", "text": "Dataset feedback workflow finished."}) + "\n"
+    )
