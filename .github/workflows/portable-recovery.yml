@@ -1,0 +1,51 @@
+name: Portable recovery
+
+on:
+  pull_request:
+    paths:
+      - "anvil/**"
+      - "docs/case-studies/uncertain-write/**"
+      - ".github/workflows/portable-recovery.yml"
+      - "uv.lock"
+      - "pyproject.toml"
+  push:
+    branches: [main]
+    paths:
+      - "anvil/**"
+      - "docs/case-studies/uncertain-write/**"
+      - ".github/workflows/portable-recovery.yml"
+      - "uv.lock"
+      - "pyproject.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      ANVIL_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v8.1.0
+        with:
+          python-version: "3.12"
+      - name: Install core and optional example dependencies
+        run: |
+          uv sync --frozen --group dev
+          uv pip install -r docs/case-studies/uncertain-write/requirements.txt
+      - name: Compare with native pytest
+        run: .venv/bin/python -m pytest -q -o addopts= docs/case-studies/uncertain-write/native_checks.py
+      - name: Check both runtimes with the same Anvil suite
+        run: |
+          .venv/bin/python docs/case-studies/uncertain-write/verify.py langgraph runs/portable
+          .venv/bin/python docs/case-studies/uncertain-write/verify.py openai-agents runs/portable
+      - name: Attach results and traces
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: portable-recovery-traces
+          path: runs/portable/
+          if-no-files-found: warn

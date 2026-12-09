@@ -14,6 +14,8 @@ one MCP server, [plain pytest was simpler](case-studies/albu-mcp-pytest/README.m
    copy-and-run example and compare against a small native test. Measure time
    to wire up the first scenario, what changes when adding the second agent,
    and whether the report makes the failure easier to diagnose.
+   The [uncertain-write example](case-studies/uncertain-write/README.md)
+   exercises a single contract on the OpenAI Agents SDK and LangGraph.
 3. **Earn outside adoption.** Make the example useful enough for a maintainer
    to try without moving observability data or signing up for a service.
    Target three independent repositories that still run the check after a
