@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 from time import perf_counter
 
+RUNTIMES = ("langgraph", "openai-agents")
+
 VARIANTS = {
     "none": {},
     "blind_retry": {"lost_confirmed": "tool sequence", "lost_unresolved": "tool sequence"},
@@ -75,12 +77,16 @@ def verify(runtime: str, variant: str, output: Path) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("runtime", choices=["langgraph", "openai-agents"])
+    p.add_argument("runtime", choices=(*RUNTIMES, "both"))
     p.add_argument("output", type=Path)
     p.add_argument("--correct-only", action="store_true")
     args = p.parse_args()
-    for variant in ["none"] if args.correct_only else VARIANTS:
-        verify(args.runtime, variant, args.output.resolve() / args.runtime / variant)
+    runtimes = RUNTIMES if args.runtime == "both" else (args.runtime,)
+    variants = ("none",) if args.correct_only else tuple(VARIANTS)
+    output = args.output.resolve()
+    for runtime in runtimes:
+        for variant in variants:
+            verify(runtime, variant, output / runtime / variant)
 
 
 if __name__ == "__main__":

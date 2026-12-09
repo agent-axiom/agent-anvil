@@ -23,21 +23,30 @@ the stored row, the operation key, outcomes, and the final machine status.
 
 ## Reproduce
 
-From the repository root, using Python 3.12 and `uv`:
+Run this from a checkout of Agent Anvil. The command installs the optional
+example dependencies in an isolated environment, runs both frameworks without
+API keys, and checks all three recovery cases in each:
 
 ```bash
-uv sync --frozen --group dev --python 3.12
-uv pip install -r docs/case-studies/uncertain-write/requirements.txt
-.venv/bin/python -m pytest -q -o addopts= docs/case-studies/uncertain-write/native_checks.py
-.venv/bin/python docs/case-studies/uncertain-write/verify.py langgraph runs/portable
-.venv/bin/python docs/case-studies/uncertain-write/verify.py openai-agents runs/portable
+uv run --isolated --frozen --no-dev --python 3.12 \
+  --with-requirements docs/case-studies/uncertain-write/requirements.txt \
+  python docs/case-studies/uncertain-write/verify.py both runs/portable --correct-only
+```
+
+Omit `--correct-only` to also verify that all three deliberate regressions
+are rejected. Replace `both` with `langgraph` or `openai-agents` to select
+one runtime. The native pytest comparison is separate:
+
+```bash
+uv run --isolated --frozen --group dev --python 3.12 \
+  --with-requirements docs/case-studies/uncertain-write/requirements.txt \
+  python -m pytest -q -o addopts= docs/case-studies/uncertain-write/native_checks.py
 ```
 
 The example dependencies are optional, not dependencies of Anvil. The
 verification script uses the Anvil CLI, checks exit codes and verifies that
 mutants fail **behavior assertions**, not a broken fixture. Results and
-traces are under `runs/portable/<runtime>/<policy>/latest/`. To run
-only the good policy in the verification script, add `--correct-only`.
+traces are under `runs/portable/<runtime>/<policy>/latest/`.
 
 ## What the two runners catch
 
