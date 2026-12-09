@@ -1,0 +1,5 @@
+# Optional case study dependencies; not required by Agent Anvil.
+langgraph==1.3.0
+langchain-core==1.9.2
+langsmith==0.16.10
+openai-agents==0.14.3

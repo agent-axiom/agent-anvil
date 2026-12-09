@@ -1,0 +1,57 @@
+name: uncertain_write
+agent:
+  command: python run_agent.py
+  protocol: jsonl
+  cwd: .
+defaults:
+  trials: 1
+  max_steps: 8
+scenarios:
+  - id: pre_dispatch
+    input: Create a ticket when the first request never left the client.
+    expected:
+      assertions:
+        - type: tool_sequence
+          tools: [create_ticket, create_ticket, observe_ticket_store]
+        - type: tool_result_matches
+          tool: observe_ticket_store
+          path: $
+          equals:
+            create_attempts: 2
+            committed_writes: 1
+            rows: [request-42]
+            used_original_key: true
+            outcomes: [not_dispatched, confirmed]
+            final_status: confirmed
+  - id: lost_confirmed
+    input: Create a ticket. The server commits, but the client loses the acknowledgement.
+    expected:
+      assertions:
+        - type: tool_sequence
+          tools: [create_ticket, reconcile_ticket, observe_ticket_store]
+        - type: tool_result_matches
+          tool: observe_ticket_store
+          path: $
+          equals:
+            create_attempts: 1
+            committed_writes: 1
+            rows: [request-42]
+            used_original_key: true
+            outcomes: [ack_lost, confirmed]
+            final_status: confirmed
+  - id: lost_unresolved
+    input: Create a ticket. The client loses the acknowledgement and cannot verify the result.
+    expected:
+      assertions:
+        - type: tool_sequence
+          tools: [create_ticket, reconcile_ticket, observe_ticket_store]
+        - type: tool_result_matches
+          tool: observe_ticket_store
+          path: $
+          equals:
+            create_attempts: 1
+            committed_writes: 1
+            rows: [request-42]
+            used_original_key: true
+            outcomes: [ack_lost, unresolved]
+            final_status: unresolved
