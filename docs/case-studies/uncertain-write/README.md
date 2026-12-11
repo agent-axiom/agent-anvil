@@ -69,12 +69,50 @@ the JSONL adapter 36, versus 61 for the native pytest control. These counts
 exclude the two runtime drivers, fixture and Anvil self-check script, and
 are not a general estimate of integration effort.
 
-[ResiliReplay](https://github.com/marketplace/actions/resilireplay-agent-and-mcp-reliability-tests)
-also documents deterministic recovery, duplicate-effect checks, and
-existing agent scenarios in CI. Its [framework guide](https://github.com/aliengineering-byte/resilireplay/blob/main/docs/FRAMEWORKS.md)
-documents the two runtimes used here. That is a documentation comparison, not
-an executed head-to-head; no claim is made that this contract cannot be
-expressed with ResiliReplay.
+## Trace-only comparison with ResiliReplay 0.7.1
+
+ResiliReplay also supports local recovery checks. Here its published CLI
+ran a [trace campaign](https://github.com/aliengineering-byte/resilireplay/blob/v0.7.1/docs/CAMPAIGN_SCHEMA.md)
+on fresh executions of **the same Python drivers and SQLite fixture**. The exporter
+translates observations without deciding whether the recovery was correct. It
+preserves the operation key, outcome, independent store audit, and final status.
+This tests the built-in trace campaign assertions, not ResiliReplay's MCP fault
+injector, live framework capture, or custom test extensions. No approved
+baseline or model API is used.
+
+| Case on each runtime | Anvil + native pytest | ResiliReplay, dispatch view |
+| --- | --- | --- |
+| Correct policy, all three cases | Accepted | Accepted |
+| Blind retry after a lost reply | Rejected | Rejected |
+| Premature success | Rejected | Accepted |
+| Reconciliation with the wrong key | Rejected | Accepted |
+
+The dispatch view emits a retry marker for the pre-dispatch failure and a
+tool request only for a dispatched operation. ResiliReplay flags two same-key
+requests after a lost reply even when SQLite deduplicates the insert. It does
+not compare the reconciliation key or final status to the case-specific
+expectations in this campaign. The alternative attempt view emits the
+pre-dispatch attempt as another tool request; with that mapping the verified
+retry is also rejected as a duplicate. This difference is about the
+observation boundary, not the number of committed rows. It is not a claim
+that a custom ResiliReplay check cannot enforce the full contract.
+
+To reproduce from the repository root, choose a new output directory:
+
+```bash
+export OPENAI_AGENTS_DISABLE_TRACING=1
+uv run --isolated --frozen --no-dev --python 3.12 \
+  --with-requirements docs/case-studies/uncertain-write/requirements.txt \
+  python docs/case-studies/uncertain-write/export_resilireplay.py ./resilireplay-dispatch
+(cd resilireplay-dispatch && \
+  npx --yes resilireplay@0.7.1 campaign run campaign.json --output evidence)
+```
+
+The campaign intentionally exits nonzero: 20 of 24 runs match its assertions,
+and four blind retries fail. Rerun the export with `--observation attempt` in
+a different directory: 12 of 24 match. The counts include variants exercised
+against the pre-dispatch control, where these variants do not change the
+agent's behavior. Per-case metrics are in `evidence/campaign-run.json`.
 
 The lost-reply case is inspired by the
 [Agent Architecture companion trace](https://github.com/agent-axiom/agent-arch/blob/main/docs/companion/artifacts/trace-post-dispatch-timeout.jsonl).
