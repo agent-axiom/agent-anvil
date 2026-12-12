@@ -5,7 +5,7 @@ import json
 import os
 import shlex
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 from urllib.error import HTTPError, URLError
@@ -275,7 +275,7 @@ def _failed_external_trace(
 
 
 def _parse_jsonl_trace_events(stdout: str) -> tuple[list[dict[str, Any]], str | None]:
-    events: list[dict[str, Any]] = []
+    events: list[tuple[int, Any]] = []
     for line_number, line in enumerate(stdout.splitlines(), start=1):
         if not line.strip():
             continue
@@ -287,7 +287,7 @@ def _parse_jsonl_trace_events(stdout: str) -> tuple[list[dict[str, Any]], str | 
         if not isinstance(event, dict):
             msg = f"JSONL event on line {line_number} must be an object"
             raise ValueError(msg)
-        events.append(event)
+        events.append((line_number, event))
     return _parse_trace_events(events)
 
 
@@ -314,7 +314,7 @@ def _parse_http_trace_response(
         if not isinstance(events, list):
             msg = "response events must be a list"
             raise ValueError(msg)
-        steps, final_output = _parse_trace_events(events)
+        steps, final_output = _parse_trace_events(enumerate(events, start=1))
         return steps, final_output, parsed_status
 
     steps = payload.get("steps", [])
@@ -324,19 +324,26 @@ def _parse_http_trace_response(
     events = list(steps)
     if "final_output" in payload:
         events.append({"type": "final_output", "text": payload.get("final_output")})
-    parsed_steps, final_output = _parse_trace_events(events)
+    parsed_steps, final_output = _parse_trace_events(enumerate(events, start=1))
     return parsed_steps, final_output, parsed_status
 
 
-def _parse_trace_events(events: list[Any]) -> tuple[list[dict[str, Any]], str | None]:
+def _parse_trace_events(
+    events: Iterable[tuple[int, Any]],
+) -> tuple[list[dict[str, Any]], str | None]:
     steps: list[dict[str, Any]] = []
     final_output: str | None = None
-    for index, event in enumerate(events, start=1):
+    final_output_position: int | None = None
+    for index, event in events:
+        if final_output_position is not None:
+            msg = f"event {index} follows final_output at {final_output_position}"
+            raise ValueError(msg)
         if not isinstance(event, dict):
             msg = f"event {index} must be an object"
             raise ValueError(msg)
         _validate_jsonl_event(event, index)
         if event.get("type") == "final_output":
+            final_output_position = index
             final_output = str(event.get("text") or event.get("final_output") or "")
         else:
             steps.append(event)
