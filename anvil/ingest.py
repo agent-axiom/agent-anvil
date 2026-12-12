@@ -22,11 +22,17 @@ def ingest_jsonl_trace(
 ) -> Path:
     steps: list[dict[str, Any]] = []
     final_output: str | None = None
+    final_output_line: int | None = None
 
     for line_number, raw_line in enumerate(source_file.read_text(encoding="utf-8").splitlines(), 1):
         line = raw_line.strip()
         if not line:
             continue
+        if final_output_line is not None:
+            raise ValueError(
+                f"Unexpected JSONL content on line {line_number}: "
+                f"final_output on line {final_output_line} must be the last event"
+            )
         try:
             event = json.loads(line)
         except json.JSONDecodeError as error:
@@ -36,6 +42,7 @@ def ingest_jsonl_trace(
 
         event_type = event.get("type")
         if event_type == "final_output":
+            final_output_line = line_number
             final_output = str(event.get("text") or event.get("output_text") or "")
         elif event_type in {"model_call", "tool_call"}:
             steps.append(event)
