@@ -139,7 +139,9 @@ A malformed error event is a protocol failure, not a tool failure.
 
 ### `final_output`
 
-Use this event to finish the trace.
+Use this event to finish the trace. Emit it once, after all model and tool
+events. Any later event, including another `final_output`, fails the run.
+Blank JSONL lines are ignored.
 Required fields: `type` and either `text` or `final_output`.
 
 ```json
@@ -198,6 +200,10 @@ Or an event list using the same event objects as JSONL command output:
   ]
 }
 ```
+
+The same terminal-event rule applies to HTTP: put the final answer at the
+end of `events`, or in the top-level `final_output` when returning `steps`.
+Do not also include a `final_output` event in `steps`.
 
 Optional `status` may be `completed` or `failed`.
 

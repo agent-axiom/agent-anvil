@@ -440,6 +440,94 @@ scenarios:
     assert "503" in trace_payload["final_output"]
 
 
+@pytest.mark.parametrize(
+    ("transport", "variant", "positions"),
+    [
+        ("jsonl", "ordered", None),
+        ("jsonl", "early", (2, 4)),
+        ("jsonl", "duplicate", (2, 4)),
+        ("http-events", "ordered", None),
+        ("http-events", "early", (2, 3)),
+        ("http-events", "duplicate", (2, 3)),
+        ("http-steps", "ordered", None),
+        ("http-steps", "duplicate", (2, 3)),
+    ],
+)
+def test_external_agent_rejects_events_after_final_output(
+    tmp_path: Path, transport: str, variant: str, positions: tuple[int, int] | None
+) -> None:
+    write = {"type": "tool_call", "tool_name": "create_ticket", "arguments": {}, "result": "lost"}
+    reconcile = {
+        "type": "tool_call",
+        "tool_name": "reconcile_ticket",
+        "arguments": {},
+        "result": "confirmed",
+    }
+    final = {"type": "final_output", "text": "Ticket confirmed."}
+    events = [write, reconcile, final] if variant == "ordered" else [write, final]
+    if variant != "ordered":
+        events.append(reconcile if variant == "early" else final)
+
+    def handler(_payload: dict[str, Any], _headers: dict[str, str]) -> dict[str, Any]:
+        if transport == "http-events":
+            return {"events": events}
+        return {"steps": events[:-1], "final_output": final["text"]}
+
+    with _http_agent_server(handler) as endpoint:
+        agent_config = {"protocol": "http", "url": endpoint}
+        if transport == "jsonl":
+            agent_script = tmp_path / "recovery_agent.py"
+            lines = [json.dumps(event) for event in events]
+            lines.insert(2, "")  # Diagnostics use the physical line number.
+            payload = "\n".join([*lines, ""])
+            agent_script.write_text(f"print({payload!r})\n", encoding="utf-8")
+            agent_config = {"protocol": "jsonl", "command": f"{sys.executable} {agent_script}"}
+
+        suite = tmp_path / "recovery.yaml"
+        suite.write_text(
+            yaml.safe_dump(
+                {
+                    "name": "recovery_order",
+                    "agent": agent_config,
+                    "scenarios": [
+                        {
+                            "id": "lost_reply",
+                            "input": "Create a ticket.",
+                            "expected": {
+                                "assertions": [
+                                    {
+                                        "type": "tool_sequence",
+                                        "tools": ["create_ticket", "reconcile_ticket"],
+                                    }
+                                ]
+                            },
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = run_suite(
+            suite, runs_dir=tmp_path / "runs", semantic_grader=HeuristicSemanticGrader()
+        )
+
+    trace = json.loads(Path(result.grades[0].trace_path).read_text(encoding="utf-8"))
+    if positions is None:
+        assert result.passed_trials == 1
+        assert trace["status"] == "completed"
+        assert trace["final_output"] == final["text"]
+    else:
+        first, later = positions
+        assert result.passed_trials == 0
+        assert trace["status"] == "failed"
+        assert trace["steps"][0]["type"] == "agent_protocol_error"
+        assert trace["steps"][0]["error_type"] == (
+            "malformed_jsonl" if transport == "jsonl" else "malformed_http_response"
+        )
+        assert f"event {later} follows final_output at {first}" in trace["steps"][0]["message"]
+        assert final["text"] not in trace["final_output"]
+
+
 @pytest.mark.parametrize("transport", ["jsonl", "http-events", "http-steps"])
 @pytest.mark.parametrize("event_type", ["tool_argument_error", "tool_execution_error"])
 def test_external_tool_failure_is_graded_not_discarded(
