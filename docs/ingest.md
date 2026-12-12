@@ -10,7 +10,8 @@ production failure log -> Anvil trace -> anvil learn -> CI scenario
 
 ## JSONL
 
-The JSONL importer accepts one event per line:
+The JSONL importer accepts one event per line. Exactly one `final_output`
+event is required, and it must be the last non-blank line:
 
 ```jsonl
 {"type":"model_call","model":"gpt-5.4-mini","output_text":"I will issue the refund."}
@@ -44,5 +45,7 @@ uv run anvil learn jsonl logs/agent_failure.jsonl \
   --out scenarios/prod_refund_regression.yaml
 ```
 
-Malformed JSONL and missing `final_output` events fail with controlled CLI
-errors instead of partial artifacts.
+Malformed JSONL, a missing `final_output`, or any event after it fails with
+a CLI error instead of writing a partial trace or learned scenario. This
+prevents a tool call logged after an answer from being imported as if it
+preceded the answer.
