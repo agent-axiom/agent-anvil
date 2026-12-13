@@ -8,6 +8,8 @@ import pytest
 from typer.testing import CliRunner
 
 from anvil.cli import app
+from anvil.grading import deterministic_grade_trace
+from anvil.scenario import ScenarioCase, ScenarioDefaults
 from anvil.storage import write_trace
 from anvil.trace import TraceRun
 from anvil.trace_bridge import OpenAITracePayloadError, export_openai_trace, import_openai_trace
@@ -99,6 +101,7 @@ def test_import_openai_trace_writes_anvil_trace(tmp_path: Path) -> None:
     trace = TraceRun.model_validate_json(trace_path.read_text(encoding="utf-8"))
     assert trace.steps[0]["type"] == "model_call"
     assert trace.steps[1]["tool_name"] == "lookup_order"
+    assert trace.metrics.total_tokens == 0  # Legacy payloads do not include metrics.
 
 
 def test_import_openai_trace_rejects_non_object_payload(tmp_path: Path) -> None:
@@ -290,3 +293,71 @@ def test_cli_trace_import_prints_clean_error_for_wrong_format(
     assert "Invalid OpenAI trace payload:" in result.stderr
     assert "trace payload format must be openai-trace" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "tools", [["create_ticket", "reconcile_ticket"], ["reconcile_ticket", "create_ticket"]]
+)
+def test_bridge_preserves_order_and_budget_verdict(tmp_path: Path, tools: list[str]) -> None:
+    trace = _trace()
+    data = trace.model_dump()
+    data["steps"].extend({"type": "tool_call", "tool_name": tool} for tool in tools)
+    data["metrics"].update(
+        input_tokens=80, output_tokens=40, total_tokens=120, estimated_cost_usd=0.25
+    )
+    trace = TraceRun.model_validate(data)
+    run_dir = tmp_path / "run"
+    (run_dir / "traces").mkdir(parents=True)
+    write_trace(run_dir, trace)
+    exported = export_openai_trace(run_dir, out_path=tmp_path / "exchange.json")
+    (imported,) = import_openai_trace(exported, out_dir=tmp_path / "imported")
+
+    assert imported.tool_names() == trace.tool_names()
+    assert imported.final_output == trace.final_output
+    assert imported.status == trace.status
+    for check, expected in [
+        (
+            {
+                "type": "tool_sequence",
+                "tools": ["lookup_order", "create_ticket", "reconcile_ticket"],
+            },
+            tools == ["create_ticket", "reconcile_ticket"],
+        ),
+        ({"type": "metric_lte", "metric": "total_tokens", "value": 119}, False),
+        ({"type": "metric_lte", "metric": "estimated_cost_usd", "value": 0.1}, False),
+    ]:
+        scenario = ScenarioCase.model_validate(
+            {"id": "refund_valid_order", "input": trace.input, "expected": {"assertions": [check]}}
+        )
+        assert deterministic_grade_trace(scenario, trace, ScenarioDefaults()).passed is expected
+        assert deterministic_grade_trace(scenario, imported, ScenarioDefaults()).passed is expected
+    assert imported.metrics == trace.metrics
+
+
+def test_bridge_does_not_invent_completion_time(tmp_path: Path) -> None:
+    data = _trace().model_dump()
+    data.update(status="running", ended_at=None)
+    run_dir = tmp_path / "run"
+    (run_dir / "traces").mkdir(parents=True)
+    write_trace(run_dir, TraceRun.model_validate(data))
+    exported = export_openai_trace(run_dir, out_path=tmp_path / "exchange.json")
+    (imported,) = import_openai_trace(exported, out_dir=tmp_path / "imported")
+
+    assert imported.status == "running"
+    assert imported.ended_at is None
+    assert imported.metrics.latency_ms == 0
+
+
+def test_bridge_rejects_malformed_metrics(tmp_path: Path) -> None:
+    source = tmp_path / "exchange.json"
+    source.write_text(
+        json.dumps(
+            {"format": "openai-trace", "traces": [{"metrics": {"total_tokens": "unknown"}}]}
+        ),
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "imported"
+
+    with pytest.raises(OpenAITracePayloadError, match="total_tokens"):
+        import_openai_trace(source, out_dir=out_dir)
+    assert not list((out_dir / "traces").glob("*.json"))

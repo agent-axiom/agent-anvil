@@ -8,7 +8,7 @@ from typing import Any, cast
 from pydantic import ValidationError
 
 from anvil.storage import write_trace
-from anvil.trace import TraceRun, TraceStatus, load_trace_artifact
+from anvil.trace import TraceMetrics, TraceRun, TraceStatus, load_trace_artifact
 
 OPENAI_TRACE_FORMAT = "openai-trace"
 
@@ -79,6 +79,7 @@ def _export_trace(trace: TraceRun) -> dict[str, Any]:
         "started_at": trace.started_at.isoformat(),
         "ended_at": trace.ended_at.isoformat() if trace.ended_at else None,
         "final_output": trace.final_output,
+        "metrics": trace.metrics.model_dump(mode="json"),
         "events": [_export_event(step) for step in trace.steps],
     }
 
@@ -111,10 +112,11 @@ def _import_trace(item: dict[str, Any], *, run_id: str) -> TraceRun:
             trial=int(item.get("trial", 1)),
             input=str(item.get("input", "")),
             started_at=_parse_datetime(item.get("started_at")) or now,
-            ended_at=_parse_datetime(item.get("ended_at")) or now,
+            ended_at=_parse_datetime(item["ended_at"]) if "ended_at" in item else now,
             status=_trace_status(item.get("status")),
             steps=[_import_event(event) for event in _event_payloads(item.get("events", []))],
             final_output=item.get("final_output"),
+            metrics=TraceMetrics.model_validate(item.get("metrics", {})),
         )
     except OpenAITracePayloadError:
         raise
