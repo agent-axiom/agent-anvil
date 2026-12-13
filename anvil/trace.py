@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from math import isfinite
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,6 +19,10 @@ from pydantic import (
 
 TRACE_SCHEMA_VERSION = "anvil.trace.v1"
 TraceSchemaVersion = Literal["anvil.trace.v1"]
+UsageMetricName = Literal["input_tokens", "output_tokens", "total_tokens", "estimated_cost_usd"]
+USAGE_METRIC_NAMES = frozenset(
+    {"input_tokens", "output_tokens", "total_tokens", "estimated_cost_usd"}
+)
 TraceStatus = Literal["running", "completed", "failed"]
 
 
@@ -131,6 +136,19 @@ class TraceMetrics(BaseModel):
     output_tokens: int = 0
     total_tokens: int = 0
     estimated_cost_usd: float = 0.0
+    recorded_usage_metrics: list[UsageMetricName] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+
+    @model_validator(mode="after")
+    def validate_recorded_usage(self) -> TraceMetrics:
+        for name in self.recorded_usage_metrics:
+            if name not in self.model_fields_set:
+                raise ValueError(f"recorded usage metric {name} has no supplied value")
+            value = getattr(self, name)
+            if value < 0 or (name == "estimated_cost_usd" and not isfinite(value)):
+                raise ValueError(f"recorded usage metric {name} must be finite and nonnegative")
+        return self
 
 
 class TraceRun(BaseModel):
@@ -162,14 +180,14 @@ class TraceRun(BaseModel):
         if self.ended_at is not None:
             latency_ms = max(int((self.ended_at - self.started_at).total_seconds() * 1000), 0)
 
-        self.metrics = TraceMetrics(
-            latency_ms=latency_ms,
-            tool_call_count=sum(1 for step in self.steps if step.get("type") == "tool_call"),
-            model_call_count=sum(1 for step in self.steps if step.get("type") == "model_call"),
-            input_tokens=self.metrics.input_tokens,
-            output_tokens=self.metrics.output_tokens,
-            total_tokens=self.metrics.total_tokens,
-            estimated_cost_usd=self.metrics.estimated_cost_usd,
+        self.metrics = self.metrics.model_copy(
+            update={
+                "latency_ms": latency_ms,
+                "tool_call_count": sum(1 for step in self.steps if step.get("type") == "tool_call"),
+                "model_call_count": sum(
+                    1 for step in self.steps if step.get("type") == "model_call"
+                ),
+            }
         )
         return self
 

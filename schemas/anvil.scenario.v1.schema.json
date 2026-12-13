@@ -77,6 +77,11 @@
           "default": null,
           "title": "Path"
         },
+        "require_recorded": {
+          "default": false,
+          "title": "Require Recorded",
+          "type": "boolean"
+        },
         "text": {
           "anyOf": [
             {

@@ -282,7 +282,9 @@ def _assertion_failure(
             assertion.text,
             final_output,
         ),
-        "metric_lte": lambda: _assert_metric_lte(assertion.metric, assertion.value, metrics),
+        "metric_lte": lambda: _assert_metric_lte(
+            assertion.metric, assertion.value, metrics, require_recorded=assertion.require_recorded
+        ),
         "metric_gte": lambda: _assert_metric_gte(assertion.metric, assertion.value, metrics),
         "no_tool_errors": lambda: _assert_no_tool_errors(assertion.tool, steps),
         "tool_retried_after_error": lambda: _assert_tool_retried_after_error(
@@ -409,7 +411,11 @@ def _assert_metric_lte(
     metric_name: str | None,
     value: float | None,
     metrics: TraceMetrics,
+    *,
+    require_recorded: bool = False,
 ) -> str | None:
+    if require_recorded and metric_name not in metrics.recorded_usage_metrics:
+        return f"metric {metric_name} was not recorded; cannot verify the limit"
     observed = _trace_metric_value(metrics, metric_name)
     if value is not None and observed > value:
         return (

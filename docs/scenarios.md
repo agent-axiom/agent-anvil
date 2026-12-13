@@ -152,6 +152,27 @@ Metric assertions compare trace-level run metrics. Supported metric names are
 `latency_ms`, `tool_call_count`, `model_call_count`, `input_tokens`,
 `output_tokens`, `total_tokens`, and `estimated_cost_usd`.
 
+For usage ceilings, add `require_recorded: true` to a `metric_lte` assertion:
+
+```yaml
+- type: metric_lte
+  metric: estimated_cost_usd
+  value: 0.01
+  require_recorded: true
+```
+
+This fails with “was not recorded” when the producer did not supply evidence
+for that metric. A recorded zero passes a nonnegative ceiling. In the trace's
+`metrics` object, supply the numeric value and list its field name in
+`recorded_usage_metrics` (for example,
+`{"estimated_cost_usd": 0.0, "recorded_usage_metrics": ["estimated_cost_usd"]}`).
+Record token counts and cost independently. The current built-in runners
+do not record this evidence. Anvil's trace exchange preserves the list, but
+legacy artifacts without it still have unknown usage in strict checks, even
+if they contain a zero or other numeric value. Assertions without
+`require_recorded` keep their existing numeric behavior, including the zero
+default for absent values.
+
 `no_tool_errors` fails when the trace contains `tool_argument_error` or
 `tool_execution_error` events. Add `tool: tool_name` to scope the assertion to a
 single tool.
