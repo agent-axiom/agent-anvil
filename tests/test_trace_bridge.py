@@ -361,3 +361,125 @@ def test_bridge_rejects_malformed_metrics(tmp_path: Path) -> None:
     with pytest.raises(OpenAITracePayloadError, match="total_tokens"):
         import_openai_trace(source, out_dir=out_dir)
     assert not list((out_dir / "traces").glob("*.json"))
+
+
+@pytest.mark.parametrize(
+    ("metrics", "token_failure", "cost_failure"),
+    [
+        ({}, "was not recorded", "was not recorded"),
+        (
+            {"total_tokens": 0, "estimated_cost_usd": 0.0},
+            "was not recorded",
+            "was not recorded",
+        ),
+        (
+            {
+                "total_tokens": 0,
+                "estimated_cost_usd": 0.0,
+                "recorded_usage_metrics": ["total_tokens", "estimated_cost_usd"],
+            },
+            None,
+            None,
+        ),
+        (
+            {
+                "total_tokens": 119,
+                "estimated_cost_usd": 0.1,
+                "recorded_usage_metrics": ["total_tokens", "estimated_cost_usd"],
+            },
+            None,
+            None,
+        ),
+        (
+            {
+                "total_tokens": 120,
+                "estimated_cost_usd": 0.25,
+                "recorded_usage_metrics": ["total_tokens", "estimated_cost_usd"],
+            },
+            "got 120",
+            "got 0.25",
+        ),
+        (
+            {"total_tokens": 120, "recorded_usage_metrics": ["total_tokens"]},
+            "got 120",
+            "was not recorded",
+        ),
+    ],
+)
+def test_strict_budget_distinguishes_recorded_and_missing_usage_after_exchange(
+    tmp_path: Path,
+    metrics: dict[str, object],
+    token_failure: str | None,
+    cost_failure: str | None,
+) -> None:
+    data = _trace().model_dump(mode="json")
+    data.pop("steps")
+    data["metrics"] = metrics
+    source = tmp_path / "source.json"
+    source.write_text(json.dumps({"format": "openai-trace", "traces": [data]}))
+    first_dir = tmp_path / "first"
+    (first,) = import_openai_trace(source, out_dir=first_dir)
+    exported = export_openai_trace(first_dir, out_path=tmp_path / "exported.json")
+    (second,) = import_openai_trace(exported, out_dir=tmp_path / "second")
+
+    for trace in (first, second):
+        for metric, ceiling, problem in (
+            ("total_tokens", 119, token_failure),
+            ("estimated_cost_usd", 0.1, cost_failure),
+        ):
+            scenario = ScenarioCase.model_validate(
+                {
+                    "id": trace.scenario_id,
+                    "input": trace.input,
+                    "expected": {
+                        "assertions": [
+                            {
+                                "type": "metric_lte",
+                                "metric": metric,
+                                "value": ceiling,
+                                "require_recorded": True,
+                            }
+                        ]
+                    },
+                }
+            )
+            grade = deterministic_grade_trace(scenario, trace, ScenarioDefaults())
+            assert grade.passed is (problem is None)
+            if problem is not None:
+                assert any(problem in check.reason for check in grade.checks)
+
+
+@pytest.mark.parametrize(
+    "metrics",
+    [
+        {"recorded_usage_metrics": ["estimated_cost_usd"]},
+        {"estimated_cost_usd": "nan", "recorded_usage_metrics": ["estimated_cost_usd"]},
+        {"total_tokens": -1, "recorded_usage_metrics": ["total_tokens"]},
+    ],
+)
+def test_bridge_rejects_invalid_recorded_usage(tmp_path: Path, metrics: dict[str, object]) -> None:
+    source = tmp_path / "source.json"
+    source.write_text(json.dumps({"format": "openai-trace", "traces": [{"metrics": metrics}]}))
+    with pytest.raises(OpenAITracePayloadError, match="recorded usage metric"):
+        import_openai_trace(source, out_dir=tmp_path / "out")
+    assert not list((tmp_path / "out" / "traces").glob("*.json"))
+
+
+def test_strict_budget_rejects_nonusage_metric() -> None:
+    with pytest.raises(ValueError, match="only supported for metric_lte on usage metrics"):
+        ScenarioCase.model_validate(
+            {
+                "id": "test_budget",
+                "input": "test",
+                "expected": {
+                    "assertions": [
+                        {
+                            "type": "metric_lte",
+                            "metric": "tool_call_count",
+                            "value": 1,
+                            "require_recorded": True,
+                        }
+                    ]
+                },
+            }
+        )

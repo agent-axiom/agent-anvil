@@ -27,6 +27,19 @@
           "title": "Output Tokens",
           "type": "integer"
         },
+        "recorded_usage_metrics": {
+          "items": {
+            "enum": [
+              "input_tokens",
+              "output_tokens",
+              "total_tokens",
+              "estimated_cost_usd"
+            ],
+            "type": "string"
+          },
+          "title": "Recorded Usage Metrics",
+          "type": "array"
+        },
         "tool_call_count": {
           "default": 0,
           "title": "Tool Call Count",

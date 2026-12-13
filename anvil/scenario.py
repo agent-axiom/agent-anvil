@@ -7,6 +7,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from anvil.jsonpath import is_supported_json_path
+from anvil.trace import USAGE_METRIC_NAMES
 
 
 class ScenarioDefaults(BaseModel):
@@ -157,6 +158,7 @@ class AssertionCheck(BaseModel):
     text: str | None = None
     metric: MetricName | None = None
     value: float | None = Field(default=None, ge=0)
+    require_recorded: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_required_fields(self) -> AssertionCheck:
@@ -185,6 +187,10 @@ class AssertionCheck(BaseModel):
         if missing:
             joined = ", ".join(missing)
             raise ValueError(f"{self.type} assertion missing required fields: {joined}")
+        if self.require_recorded and (
+            self.type != "metric_lte" or self.metric not in USAGE_METRIC_NAMES
+        ):
+            raise ValueError("require_recorded is only supported for metric_lte on usage metrics")
         if self.path is not None and not is_supported_json_path(self.path):
             raise ValueError(
                 f"unsupported JSONPath {self.path!r}; use $, dot keys, and zero-based indexes"
