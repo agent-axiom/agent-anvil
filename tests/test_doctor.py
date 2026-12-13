@@ -4,9 +4,11 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from anvil.cli import app
+from anvil.init import MARKETPLACE_ACTION_REF
 
 
 def test_doctor_passes_for_valid_jsonl_scenario_and_workflow(tmp_path: Path) -> None:
@@ -34,7 +36,10 @@ def test_doctor_passes_for_valid_jsonl_scenario_and_workflow(tmp_path: Path) -> 
     assert "- github_workflow: PASS" in result.stdout
 
 
-def test_doctor_passes_for_marketplace_action_workflow(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "tag", ["v1", "v1.0.8", "v1.0.9", "v1.0.54", "v1.0.55", "v1.0.56", "v1.1.0"]
+)
+def test_doctor_passes_for_marketplace_action_workflow(tmp_path: Path, tag: str) -> None:
     scenario_path = tmp_path / "scenarios" / "starter.yaml"
     workflow_path = tmp_path / ".github" / "workflows" / "agent-anvil.yml"
     _write_jsonl_scenario(
@@ -43,7 +48,7 @@ def test_doctor_passes_for_marketplace_action_workflow(tmp_path: Path) -> None:
     _write_workflow(
         workflow_path,
         scenario_path=scenario_path,
-        action_ref="agent-axiom/agent-anvil-action@v1.0.8",
+        action_ref=f"agent-axiom/agent-anvil-action@{tag}",
     )
 
     result = CliRunner().invoke(
@@ -85,33 +90,23 @@ def test_doctor_rejects_stale_marketplace_action_ref(tmp_path: Path) -> None:
     assert result.exit_code == 1
     assert "- github_workflow: FAIL" in result.stdout
     assert "workflow uses stale Agent Anvil Marketplace action ref v1.0.1" in result.stdout
-    assert "agent-axiom/agent-anvil-action@v1.0.8" in result.stdout
-    assert "agent-axiom/agent-anvil-action@v1" in result.stdout
+    assert MARKETPLACE_ACTION_REF in result.stdout
 
 
-def test_doctor_allows_marketplace_action_major_ref(tmp_path: Path) -> None:
-    scenario_path = tmp_path / "scenarios" / "starter.yaml"
-    workflow_path = tmp_path / ".github" / "workflows" / "agent-anvil.yml"
-    _write_jsonl_scenario(
-        scenario_path, command=f"{sys.executable} fixtures/conformance/pass_agent.py"
+def test_ci_safe_scaffold_passes_doctor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = Path("fixtures/conformance/pass_agent.py").resolve()
+    monkeypatch.chdir(tmp_path)
+    runner = CliRunner()
+    init = runner.invoke(
+        app, ["init", "--profile", "ci-safe", "--agent-command", f"{sys.executable} {agent}"]
     )
-    _write_workflow(
-        workflow_path,
-        scenario_path=scenario_path,
-        action_ref="agent-axiom/agent-anvil-action@v1",
+    assert init.exit_code == 0, init.stdout
+    workflow = Path(".github/workflows/agent-anvil.yml")
+    assert f"uses: {MARKETPLACE_ACTION_REF}" in workflow.read_text(encoding="utf-8")
+    result = runner.invoke(
+        app, ["doctor", "scenarios/agent_anvil_starter.yaml", "--workflow", str(workflow)]
     )
-
-    result = CliRunner().invoke(
-        app,
-        [
-            "doctor",
-            str(scenario_path),
-            "--workflow",
-            str(workflow_path),
-        ],
-    )
-
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.stdout
     assert "- github_workflow: PASS" in result.stdout
 
 
@@ -132,7 +127,7 @@ jobs:
   agent-anvil:
     steps:
       - uses: actions/checkout@v6
-      - uses: agent-axiom/agent-anvil-action@v1.0.8
+      - uses: {MARKETPLACE_ACTION_REF}
         with:
           scenario: {scenario_path.as_posix()}
           post-pr-comment: "true"
@@ -174,7 +169,7 @@ jobs:
   agent-anvil:
     steps:
       - uses: actions/checkout@v6
-      - uses: agent-axiom/agent-anvil-action@v1.0.8
+      - uses: {MARKETPLACE_ACTION_REF}
         with:
           scenario: {scenario_path.as_posix()}
           post-pr-comment: "true"
@@ -210,7 +205,7 @@ def test_doctor_rejects_workflow_without_checkout_before_agent_anvil_action(
 jobs:
   agent-anvil:
     steps:
-      - uses: agent-axiom/agent-anvil-action@v1.0.8
+      - uses: {MARKETPLACE_ACTION_REF}
         with:
           scenario: {scenario_path.as_posix()}
 """,

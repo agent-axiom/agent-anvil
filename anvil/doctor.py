@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -14,8 +15,10 @@ from anvil.scenario import ExternalAgentConfig, ScenarioSuite, load_scenario_fil
 
 DOCTOR_REPORT_SCHEMA_VERSION = "anvil.doctor.report.v1"
 _MARKETPLACE_ACTION_PREFIX = "agent-axiom/agent-anvil-action@"
-_MARKETPLACE_ACTION_LATEST_TAG = MARKETPLACE_ACTION_REF.rsplit("@", 1)[1]
-_MARKETPLACE_ACTION_MAJOR_TAG = "v1"
+# Recommendation and compatibility are distinct: older working pins need not move
+# just because a new wrapper release is available.
+_MARKETPLACE_ACTION_MIN_V1 = (0, 8)
+_MARKETPLACE_ACTION_V1_VERSION = re.compile(r"v1\.([0-9]{1,9})\.([0-9]{1,9})")
 
 
 class DoctorCheckPayload(BaseModel):
@@ -373,18 +376,13 @@ def _stale_marketplace_action_ref_failure(action_steps: list[dict[str, Any]]) ->
         if not isinstance(uses, str) or not uses.startswith(_MARKETPLACE_ACTION_PREFIX):
             continue
         tag = uses.removeprefix(_MARKETPLACE_ACTION_PREFIX)
-        if tag in {_MARKETPLACE_ACTION_LATEST_TAG, _MARKETPLACE_ACTION_MAJOR_TAG}:
-            continue
-        if tag.startswith(f"{_MARKETPLACE_ACTION_MAJOR_TAG}."):
+        version = _MARKETPLACE_ACTION_V1_VERSION.fullmatch(tag)
+        if version and (int(version[1]), int(version[2])) < _MARKETPLACE_ACTION_MIN_V1:
             return DoctorCheck(
                 name="github_workflow",
                 passed=False,
                 message=f"workflow uses stale Agent Anvil Marketplace action ref {tag}",
-                hint=(
-                    f"Use `{MARKETPLACE_ACTION_REF}` for a pinned release, or "
-                    f"`{_MARKETPLACE_ACTION_PREFIX}{_MARKETPLACE_ACTION_MAJOR_TAG}` "
-                    "to follow the latest v1 wrapper."
-                ),
+                hint=f"Use `{MARKETPLACE_ACTION_REF}` for a pinned release.",
             )
     return None
 
