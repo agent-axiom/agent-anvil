@@ -209,8 +209,13 @@ uv run anvil trace import traces/openai-trace.json --format openai-trace --out r
 ```
 
 The bridge maps Anvil `model_call` steps to `generation` events and `tool_call`
-steps to `tool_call` events. It is intentionally semantic rather than a claim
-of byte-for-byte compatibility with any hosted trace export format.
+steps to `tool_call` events, preserving event list order. It retains recorded
+token counts and estimated cost; tool and model call counts and latency are
+recomputed from events and timestamps on import. An explicit `null` end time
+remains unset. Older exports without a `metrics` object still import but
+cannot restore token or cost measurements that were not recorded. The bridge
+is intentionally semantic rather than a claim of byte-for-byte compatibility
+with any hosted trace export format.
 
 ## Scenario Mutation Helper
 
