@@ -1,0 +1,21 @@
+name: marketplace-budget-fail
+agent: budget_fixture
+defaults:
+  trials: 1
+scenarios:
+  - id: cost_missing
+    input: Evaluate a synthetic trace without a recorded cost.
+    expected:
+      assertions:
+        - type: metric_lte
+          metric: estimated_cost_usd
+          value: 0.1
+          require_recorded: true
+  - id: over_budget
+    input: Evaluate a synthetic trace with a recorded cost above the limit.
+    expected:
+      assertions:
+        - type: metric_lte
+          metric: estimated_cost_usd
+          value: 0.1
+          require_recorded: true
