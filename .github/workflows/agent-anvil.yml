@@ -62,3 +62,42 @@ jobs:
             reports/mcp/
             agent-anvil-pr-comment.md
           if-no-files-found: error
+
+  recorded-usage:
+    name: Recorded usage budget
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: ${{ github.workspace }}/fixtures/usage_budget
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Accept recorded zero cost
+        uses: agent-axiom/agent-anvil-action@v1.0.55
+        with:
+          scenario: fixtures/usage_budget/pass.yaml
+          offline: "true"
+          require-manifest: "true"
+          runs-dir: runs/budget-pass
+
+      - name: Reject missing and over-budget cost
+        uses: agent-axiom/agent-anvil-action@v1.0.55
+        with:
+          scenario: fixtures/usage_budget/fail.yaml
+          offline: "true"
+          expected-exit-code: "1"
+          require-manifest: "true"
+          runs-dir: runs/budget-fail
+
+      - name: Verify the recorded evidence and failure reasons
+        run: python fixtures/usage_budget/verify_results.py
+
+      - name: Upload usage budget run artifacts
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: agent-anvil-recorded-usage
+          path: |
+            runs/budget-pass/
+            runs/budget-fail/
+          if-no-files-found: error

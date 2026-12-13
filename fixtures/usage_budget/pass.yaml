@@ -1,0 +1,13 @@
+name: marketplace-budget-pass
+agent: budget_fixture
+defaults:
+  trials: 1
+scenarios:
+  - id: recorded_zero
+    input: Evaluate a synthetic trace with a recorded cost of zero.
+    expected:
+      assertions:
+        - type: metric_lte
+          metric: estimated_cost_usd
+          value: 0.1
+          require_recorded: true
