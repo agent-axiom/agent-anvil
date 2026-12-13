@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from anvil.init import MARKETPLACE_ACTION_REF
+
 
 def test_project_metadata_supports_python_312_plus() -> None:
     pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
@@ -108,9 +110,6 @@ def test_ci_runs_against_python_312_and_314() -> None:
     )
     assert upload["with"]["name"] == "coverage-xml-${{ matrix.python-version }}"
     assert upload["continue-on-error"] is True
-
-
-MARKETPLACE_ACTION_REF = "agent-axiom/agent-anvil-action@v1.0.53"
 
 
 def test_agent_anvil_workflow_uses_marketplace_action() -> None:
