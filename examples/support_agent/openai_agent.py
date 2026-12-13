@@ -11,7 +11,7 @@ from typing import Any
 from openai import OpenAI
 
 from anvil.config import AnvilSettings
-from anvil.trace import TraceMetrics, TraceRun
+from anvil.trace import TraceMetrics, TraceRun, UsageMetricName
 from examples.support_agent.tools import (
     TOOL_SCHEMAS,
     escalate_to_human,
@@ -26,6 +26,7 @@ TOOL_FUNCTIONS = {
     "issue_refund": issue_refund,
     "escalate_to_human": escalate_to_human,
 }
+TOKEN_METRIC_NAMES: tuple[UsageMetricName, ...] = ("input_tokens", "output_tokens", "total_tokens")
 MODEL_TOKEN_PRICES_USD_PER_1M = {
     "gpt-5.5": (5.00, 30.00),
     "gpt-5.4-mini": (0.75, 4.50),
@@ -64,6 +65,7 @@ def run_agent(
     input_tokens = 0
     output_tokens = 0
     total_tokens = 0
+    complete_token_metrics: set[UsageMetricName] | None = None
 
     for _ in range(max_steps):
         response = selected_client.responses.create(
@@ -72,7 +74,11 @@ def run_agent(
             tools=TOOL_SCHEMAS,
             tool_choice="auto",
         )
-        usage = _response_usage(response)
+        usage, recorded = _response_usage(response)
+        if complete_token_metrics is None:
+            complete_token_metrics = recorded
+        else:
+            complete_token_metrics.intersection_update(recorded)
         input_tokens += usage["input_tokens"]
         output_tokens += usage["output_tokens"]
         total_tokens += usage["total_tokens"]
@@ -168,6 +174,9 @@ def run_agent(
             output_tokens=output_tokens,
             total_tokens=total_tokens,
             estimated_cost_usd=_estimate_cost_usd(selected_model, input_tokens, output_tokens),
+            recorded_usage_metrics=[
+                name for name in TOKEN_METRIC_NAMES if name in (complete_token_metrics or ())
+            ],
         ),
     )
 
@@ -235,16 +244,20 @@ def _last_input(input_messages: list[Any]) -> str:
     return str(last_input)
 
 
-def _response_usage(response: Any) -> dict[str, int]:
+def _response_usage(response: Any) -> tuple[dict[UsageMetricName, int], set[UsageMetricName]]:
     usage = _get(response, "usage", {}) or {}
-    input_tokens = _int_or_zero(_get(usage, "input_tokens", 0))
-    output_tokens = _int_or_zero(_get(usage, "output_tokens", 0))
-    total_tokens = _int_or_zero(_get(usage, "total_tokens", input_tokens + output_tokens))
-    return {
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "total_tokens": total_tokens or input_tokens + output_tokens,
+    reported = {name: _get(usage, name) for name in TOKEN_METRIC_NAMES}
+    values = {name: _int_or_zero(value) for name, value in reported.items()}
+    # Preserve the old numeric fallback, but do not use derived values as evidence.
+    values["total_tokens"] = values["total_tokens"] or (
+        values["input_tokens"] + values["output_tokens"]
+    )
+    recorded = {
+        name
+        for name, value in reported.items()
+        if type(value) is int and value >= 0 and value == values[name]
     }
+    return values, recorded
 
 
 def _estimate_cost_usd(model: str, input_tokens: int, output_tokens: int) -> float:

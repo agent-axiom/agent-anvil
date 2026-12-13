@@ -5,6 +5,8 @@ from typing import Any, cast
 
 import pytest
 
+from anvil.grading import deterministic_grade_trace
+from anvil.scenario import ScenarioCase, ScenarioDefaults
 from anvil.trace import TraceRun
 from examples.support_agent import run_agent
 from examples.support_agent.openai_agent import run_agent as run_openai_agent
@@ -191,3 +193,90 @@ def test_openai_support_agent_records_tool_execution_errors() -> None:
     assert trace.steps[1]["type"] == "tool_execution_error"
     assert trace.steps[1]["tool_name"] == "issue_refund"
     assert "Tool execution failed" in str(trace.final_output)
+
+
+@pytest.mark.parametrize(
+    ("second_usage", "expected_totals", "recorded", "strict_failure"),
+    [
+        (
+            {"input_tokens": 80, "output_tokens": 25, "total_tokens": 105},
+            (180, 45, 225),
+            ["input_tokens", "output_tokens", "total_tokens"],
+            "got 225",
+        ),
+        (
+            {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+            (100, 20, 120),
+            ["input_tokens", "output_tokens", "total_tokens"],
+            None,
+        ),
+        (None, (100, 20, 120), [], "was not recorded"),
+        (
+            {"input_tokens": 80, "output_tokens": 25},
+            (180, 45, 225),
+            ["input_tokens", "output_tokens"],
+            "was not recorded",
+        ),
+        (
+            {"total_tokens": 0},
+            (100, 20, 120),
+            ["total_tokens"],
+            None,
+        ),
+    ],
+)
+def test_openai_trial_only_marks_tokens_reported_for_every_response(
+    monkeypatch: pytest.MonkeyPatch,
+    second_usage: dict[str, int] | None,
+    expected_totals: tuple[int, int, int],
+    recorded: list[str],
+    strict_failure: str | None,
+) -> None:
+    client = FakeOpenAIClient()
+    original_create = client.responses.create
+
+    def create(**kwargs: object) -> FakeResponse:
+        response = original_create(**kwargs)
+        if len(client.responses.calls) == 2:
+            response.usage = second_usage
+        return response
+
+    monkeypatch.setattr(client.responses, "create", create)
+    trace = run_openai_agent(
+        input_text="Check order ORD-123.",
+        scenario_id="budget",
+        trial=1,
+        run_id="run_budget",
+        max_steps=8,
+        client=client,
+        model="gpt-5.4-mini",
+    )
+    trace = TraceRun.model_validate_json(trace.model_dump_json())
+    metrics = trace.metrics
+    assert (metrics.input_tokens, metrics.output_tokens, metrics.total_tokens) == expected_totals
+    assert metrics.recorded_usage_metrics == recorded
+
+    for metric, ceiling, problem in (
+        ("total_tokens", 120, strict_failure),
+        ("estimated_cost_usd", 0.1, "was not recorded"),
+    ):
+        scenario = ScenarioCase.model_validate(
+            {
+                "id": trace.scenario_id,
+                "input": trace.input,
+                "expected": {
+                    "assertions": [
+                        {
+                            "type": "metric_lte",
+                            "metric": metric,
+                            "value": ceiling,
+                            "require_recorded": True,
+                        }
+                    ]
+                },
+            }
+        )
+        grade = deterministic_grade_trace(scenario, trace, ScenarioDefaults())
+        assert grade.passed is (problem is None)
+        if problem is not None:
+            assert any(problem in check.reason for check in grade.checks)

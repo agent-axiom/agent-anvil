@@ -166,8 +166,9 @@ for that metric. A recorded zero passes a nonnegative ceiling. In the trace's
 `metrics` object, supply the numeric value and list its field name in
 `recorded_usage_metrics` (for example,
 `{"estimated_cost_usd": 0.0, "recorded_usage_metrics": ["estimated_cost_usd"]}`).
-Record token counts and cost independently. The current built-in runners
-do not record this evidence. Anvil's trace exchange preserves the list, but
+Record token counts and cost independently. The OpenAI support-agent example
+marks a token count only when every model response reports that count. Its flat-rate
+cost estimate is not recorded billing evidence. Anvil's trace exchange preserves the list, but
 legacy artifacts without it still have unknown usage in strict checks, even
 if they contain a zero or other numeric value. Assertions without
 `require_recorded` keep their existing numeric behavior, including the zero
