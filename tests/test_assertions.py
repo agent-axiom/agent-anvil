@@ -98,6 +98,45 @@ def test_match_assertions_accept_explicit_null_equals(assertion_type: str) -> No
 
 
 @pytest.mark.parametrize(
+    ("assertion_type", "field"),
+    [("tool_argument_matches", "arguments"), ("tool_result_matches", "result")],
+)
+@pytest.mark.parametrize(
+    ("payload", "passed"),
+    [
+        (None, False),
+        ({"orders": []}, False),
+        ({"orders": [{}]}, False),
+        ({"orders": [{"note": None}]}, True),
+    ],
+)
+def test_null_match_requires_an_observed_value(
+    assertion_type: str, field: str, payload: dict[str, object] | None, passed: bool
+) -> None:
+    scenario = ScenarioCase(
+        id="assertions",
+        input="Check the order.",
+        expected=expected_with_assertions(
+            [
+                {
+                    "type": assertion_type,
+                    "tool": "lookup_order",
+                    "path": "$.orders[0].note",
+                    "equals": None,
+                }
+            ]
+        ),
+    )
+    steps: list[dict[str, object]] = []
+    if payload is not None:
+        steps.append({"type": "tool_call", "tool_name": "lookup_order", field: payload})
+
+    grade = deterministic_grade_trace(scenario, make_trace(steps), ScenarioDefaults())
+
+    assert grade.passed is passed
+
+
+@pytest.mark.parametrize(
     "path",
     ["$", "$.order_id", "$.customer.profile.id", "$.orders[0].order_id", "$[0].id"],
 )
@@ -325,7 +364,7 @@ def test_tool_retried_after_error_assertion_requires_tool() -> None:
                 }
             ],
             False,
-            "lookup_customer result $.orders[2].order_id expected 'ORD-789', got None",
+            "lookup_customer result $.orders[2].order_id expected 'ORD-789', got <missing>",
         ),
         (
             {"type": "no_tool_errors"},

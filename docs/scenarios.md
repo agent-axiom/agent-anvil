@@ -148,6 +148,11 @@ arguments/results: `$`, dot keys such as `$.order_id`, nested keys such as
 are intentionally not part of the stable assertion DSL and fail scenario
 validation.
 
+For `tool_argument_matches` and `tool_result_matches`, `equals: null` requires
+a matching call with a null value at the selected path. A missing tool call,
+missing key, or out-of-range index fails the check. A null value in
+`required_tool_args` also requires the argument key to be present.
+
 Metric assertions compare trace-level run metrics. Supported metric names are
 `latency_ms`, `tool_call_count`, `model_call_count`, `input_tokens`,
 `output_tokens`, `total_tokens`, and `estimated_cost_usd`.

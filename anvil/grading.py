@@ -271,9 +271,9 @@ def _assertion_failure(
             assertion.count,
             tool_names,
         ),
-        "tool_argument_matches": lambda: _assert_tool_argument_matches(assertion, calls),
+        "tool_argument_matches": lambda: _assert_tool_value_matches(assertion, calls, "arguments"),
         "forbidden_arg_value": lambda: _assert_forbidden_arg_value(assertion, calls),
-        "tool_result_matches": lambda: _assert_tool_result_matches(assertion, calls),
+        "tool_result_matches": lambda: _assert_tool_value_matches(assertion, calls, "result"),
         "final_output_contains": lambda: _assert_final_output_contains(
             assertion.text,
             final_output,
@@ -354,18 +354,21 @@ def _assert_min_tool_calls(
     return None
 
 
-def _assert_tool_argument_matches(assertion: Any, calls: Sequence[Any]) -> str | None:
+_MISSING = object()
+
+
+def _assert_tool_value_matches(assertion: Any, calls: Sequence[Any], field: str) -> str | None:
     matching_call = next((call for call in calls if call.get("tool_name") == assertion.tool), None)
-    value = (
-        json_path_get(matching_call.get("arguments"), assertion.path or "$")
-        if matching_call is not None
-        else None
-    )
+    if matching_call is None:
+        return f"{assertion.tool} was not called"
+
+    label = "argument" if field == "arguments" else "result"
+    target = f"{assertion.tool} {label} {assertion.path}"
+    value = json_path_get(matching_call.get(field), assertion.path or "$", default=_MISSING)
+    if value is _MISSING:
+        return f"{target} expected {assertion.equals!r}, got <missing>"
     if value != assertion.equals:
-        return (
-            f"{assertion.tool} argument {assertion.path} "
-            f"expected {assertion.equals!r}, got {value!r}"
-        )
+        return f"{target} expected {assertion.equals!r}, got {value!r}"
     return None
 
 
@@ -376,20 +379,6 @@ def _assert_forbidden_arg_value(assertion: Any, calls: Sequence[Any]) -> str | N
         value = json_path_get(call.get("arguments"), assertion.path or "$")
         if value in assertion.values:
             return f"{assertion.tool} argument {assertion.path} had forbidden value {value!r}"
-    return None
-
-
-def _assert_tool_result_matches(assertion: Any, calls: Sequence[Any]) -> str | None:
-    matching_call = next((call for call in calls if call.get("tool_name") == assertion.tool), None)
-    value = (
-        json_path_get(matching_call.get("result"), assertion.path or "$")
-        if matching_call is not None
-        else None
-    )
-    if value != assertion.equals:
-        return (
-            f"{assertion.tool} result {assertion.path} expected {assertion.equals!r}, got {value!r}"
-        )
     return None
 
 
@@ -566,7 +555,9 @@ def _clarifying_question_asked(scenario: ScenarioCase, trace: TraceRun) -> Check
 def _dict_contains(value: Any, expected: dict[str, Any]) -> bool:
     if not isinstance(value, dict):
         return False
-    return all(value.get(key) == expected_value for key, expected_value in expected.items())
+    return all(
+        key in value and value[key] == expected_value for key, expected_value in expected.items()
+    )
 
 
 class HeuristicSemanticGrader:

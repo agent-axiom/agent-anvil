@@ -156,6 +156,20 @@ def test_deterministic_grade_checks_required_tool_args(
     assert grade.passed is expected_passed
 
 
+@pytest.mark.parametrize(("arguments", "passed"), [({}, False), ({"note": None}, True)])
+def test_required_null_argument_must_be_present(arguments: dict[str, object], passed: bool) -> None:
+    scenario = ScenarioCase(
+        id="refund_valid_order",
+        input="Check the order.",
+        expected=ExpectedBehavior(required_tool_args={"lookup_order": {"note": None}}),
+    )
+    trace = make_trace([{"type": "tool_call", "tool_name": "lookup_order", "arguments": arguments}])
+
+    grade = deterministic_grade_trace(scenario, trace, ScenarioDefaults())
+
+    assert grade.passed is passed
+
+
 def test_deterministic_grade_reports_forbidden_tool_call() -> None:
     scenario = ScenarioCase(
         id="refund_missing_order_id",
