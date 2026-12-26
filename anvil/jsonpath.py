@@ -9,20 +9,21 @@ def is_supported_json_path(path: str) -> bool:
     return _parse_json_path(path) is not None
 
 
-def json_path_get(value: Any, path: str) -> Any:
+def json_path_get(value: Any, path: str, *, default: Any = None) -> Any:
+    """Return the selected value, including explicit nulls, or default for a missing path."""
     tokens = _parse_json_path(path)
     if tokens is None:
-        return None
+        return default
 
     selected = value
     for token in tokens:
         if isinstance(token, str):
-            if not isinstance(selected, dict):
-                return None
-            selected = selected.get(token)
+            if not isinstance(selected, dict) or token not in selected:
+                return default
+            selected = selected[token]
             continue
         if not isinstance(selected, list) or token >= len(selected):
-            return None
+            return default
         selected = selected[token]
     return selected
 
